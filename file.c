@@ -68,7 +68,7 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
     int ret;
 
     // Step2: Check if a data block has been allocated; if not, allocate one
-    // If the file currently has no data blocks, allocate one from the bitmap
+    // If no data block is assigned, request one from the filesystem
     if (osfs_inode->i_blocks == 0) {
         ret = osfs_alloc_data_block(sb_info, &osfs_inode->i_block);
         if (ret) {
@@ -79,23 +79,23 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
     }
 
     // Step3: Limit the write length to fit within one data block
-    // Ensure the write operation does not exceed the maximum block size
+    // OSFS handles a single data block per file; ensure write is within range
     if (*ppos >= BLOCK_SIZE) {
-        return 0; // End of block reached
+        return 0;
     }
     if (*ppos + len > BLOCK_SIZE) {
         len = BLOCK_SIZE - *ppos;
     }
 
     // Step4: Write data from user space to the data block
-    // Calculate the target address and copy data from the user-provided buffer
+    // Calculate the block offset and copy data from user space
     data_block = sb_info->data_blocks + osfs_inode->i_block * BLOCK_SIZE + *ppos;
     if (copy_from_user(data_block, buf, len)) {
         return -EFAULT;
     }
 
     // Step5: Update inode & osfs_inode attribute
-    // Update the position, file size, and timestamps
+    // Update position, size, and use kernel 6.6+ compatible functions for timestamps
     *ppos += len;
     bytes_written = len;
 
@@ -104,8 +104,14 @@ static ssize_t osfs_write(struct file *filp, const char __user *buf, size_t len,
         inode->i_size = *ppos;
     }
 
-    inode->i_mtime = inode->i_ctime = current_time(inode);
-    osfs_inode->__i_mtime = osfs_inode->__i_ctime = inode->i_mtime;
+    // In Kernel 6.11, i_mtime and i_ctime are accessed via setter functions
+    struct timespec64 now = current_time(inode);
+    inode_set_mtime_to_ts(inode, now);
+    inode_set_ctime_to_ts(inode, now);
+    
+    // Sync the internal osfs_inode timestamps
+    osfs_inode->__i_mtime = osfs_inode->__i_ctime = now;
+
     mark_inode_dirty(inode);
 
     // Step6: Return the number of bytes written

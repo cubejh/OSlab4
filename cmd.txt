@@ -1,0 +1,11 @@
+make
+sudo insmod osfs.ko
+sudo dmesg
+mkdir mnt
+sudo mount -t osfs none mnt/
+sudo dmesg
+//check
+cd mnt
+sudo touch test1.txt
+sudo bash -c "echo 'I LOVE OSLAB' > test1.txt"
+cat test1.txt

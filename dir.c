@@ -266,17 +266,15 @@ static int osfs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry
     int ret;
 
     // Step2: Validate the file name length
-    // Check if the filename exceeds the maximum length allowed
-    if (dentry->d_name.len > MAX_FILENAME_LEN) {
+    // Check if the filename length exceeds the predefined maximum limit
+    if (dentry->d_name.len > MAX_FILENAME_LEN)
         return -ENAMETOOLONG;
-    }
 
     // Step3: Allocate and initialize VFS & osfs inode
-    // Create a new VFS inode and its corresponding osfs_inode
+    // Create a new inode in the filesystem with the specified mode
     inode = osfs_new_inode(dir, mode);
-    if (IS_ERR(inode)) {
+    if (IS_ERR(inode))
         return PTR_ERR(inode);
-    }
 
     osfs_inode = inode->i_private;
     if (!osfs_inode) {
@@ -285,13 +283,13 @@ static int osfs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry
         return -EIO;
     }
     // init osfs_inode attribute
-    // Reset data block allocation for the new regular file
+    // Initialize block and size attributes for the new file's osfs_inode
     osfs_inode->i_block = 0; 
     osfs_inode->i_size = 0;
     osfs_inode->i_blocks = 0;
 
     // Step4: Parent directory entry update for the new file
-    // Add the mapping of the new filename to its inode number in the parent directory
+    // Add the new file entry to the parent directory's data block
     ret = osfs_add_dir_entry(dir, inode->i_ino, dentry->d_name.name, dentry->d_name.len);
 
     if (ret) {
@@ -301,14 +299,17 @@ static int osfs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry
     }
 
     // Step 5: Update the parent directory's metadata 
-    // Update modification and change times for the parent directory
-    dir->i_mtime = dir->i_ctime = current_time(dir);
-    // Sync the internal osfs_inode with the updated VFS inode metadata
-    parent_inode->__i_mtime = parent_inode->__i_ctime = dir->i_mtime;
+    // Use kernel 6.6+ compatible setter functions to update directory timestamps
+    struct timespec64 now = current_time(dir);
+    inode_set_mtime_to_ts(dir, now);
+    inode_set_ctime_to_ts(dir, now);
+    
+    // Sync the internal osfs_inode's timestamps with the updated VFS inode times
+    parent_inode->__i_mtime = parent_inode->__i_ctime = now;
     mark_inode_dirty(dir);
     
     // Step 6: Bind the inode to the VFS dentry
-    // Instantiate the dentry with the newly created inode
+    // Link the newly created inode to its dentry in the VFS layer
     d_instantiate(dentry, inode);
 
     pr_info("osfs_create: File '%.*s' created with inode %lu\n",
